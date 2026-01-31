@@ -1,0 +1,270 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<title>Brain Reactor</title>
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<style>
+body{
+  margin:0;
+  font-family:system-ui,Arial;
+  background:#020617;
+  color:white;
+  display:flex;
+  justify-content:center;
+  align-items:center;
+  min-height:100vh;
+}
+.container{width:90%;max-width:420px;text-align:center}
+button{
+  padding:12px;
+  margin:8px;
+  border:none;
+  border-radius:12px;
+  background:#2563eb;
+  color:white;
+  font-size:16px;
+  cursor:pointer;
+}
+.hidden{display:none}
+.task{font-size:48px;margin:20px 0}
+.options{
+  display:grid;
+  grid-template-columns:1fr 1fr;
+  gap:12px;
+}
+.option{
+  background:#1e293b;
+  font-size:32px;
+  padding:18px;
+  border-radius:14px;
+}
+.option:active{background:#38bdf8}
+.progress{
+  height:6px;
+  background:#0f172a;
+  border-radius:6px;
+  overflow:hidden;
+  margin:10px 0;
+}
+.bar{
+  height:100%;
+  width:100%;
+  background:linear-gradient(90deg,#38bdf8,#60a5fa);
+}
+canvas{
+  position:fixed;
+  inset:0;
+  pointer-events:none;
+}
+</style>
+</head>
+<body>
+
+<div class="container" id="home">
+  <h1>🧠 Brain Reactor</h1>
+  <button onclick="startSolo()">Solo Mode</button>
+  <button onclick="startFriend()">Friend Mode</button>
+</div>
+
+<div class="container hidden" id="game">
+  <h2 id="label"></h2>
+  <div id="stats"></div>
+  <div class="progress"><div class="bar" id="bar"></div></div>
+  <div class="task" id="task"></div>
+  <div class="options" id="options"></div>
+</div>
+
+<div class="container hidden" id="end">
+  <h2 id="endText"></h2>
+  <button id="againBtn" onclick="startFriend()">Play Friend Mode Again</button>
+  <button onclick="goHome()">Home</button>
+</div>
+
+<canvas id="fx"></canvas>
+
+<script>
+const arrows=["⬆️","⬇️","⬅️","➡️"];
+const home=document.getElementById("home");
+const game=document.getElementById("game");
+const end=document.getElementById("end");
+const taskEl=document.getElementById("task");
+const optionsEl=document.getElementById("options");
+const statsEl=document.getElementById("stats");
+const labelEl=document.getElementById("label");
+const bar=document.getElementById("bar");
+
+let mode,round,score,correct,total,startTime,timer;
+let pIndex,pScore=[0,0],pAcc=[0,0],pTime=[0,0];
+
+const TIME_LIMIT=3000;
+
+// -------- TASK --------
+function newTask(){
+  const answer=arrows[Math.floor(Math.random()*4)];
+  let opts=[answer];
+  while(opts.length<4){
+    let r=arrows[Math.floor(Math.random()*4)];
+    if(!opts.includes(r)) opts.push(r);
+  }
+  opts.sort(()=>Math.random()-0.5);
+  return {answer,opts};
+}
+
+// -------- SOLO --------
+function startSolo(){
+  mode="solo";
+  round=0;score=0;correct=0;total=0;
+  home.classList.add("hidden");
+  game.classList.remove("hidden");
+  labelEl.textContent="Solo Mode";
+  nextSolo();
+}
+
+function nextSolo(){
+  clearInterval(timer);
+  const t=newTask();
+  taskEl.textContent=t.answer;
+  renderOptions(t,checkSolo);
+  startTimer(()=>endSolo());
+}
+
+function checkSolo(sel,ans){
+  clearInterval(timer);
+  total++;
+  if(sel===ans){
+    score+=10;correct++;nextSolo();
+  }else endSolo();
+}
+
+// -------- FRIEND --------
+function startFriend(){
+  mode="friend";
+  pIndex=0;
+  pScore=[0,0];pAcc=[0,0];pTime=[0,0];
+  home.classList.add("hidden");
+  end.classList.add("hidden");
+  game.classList.remove("hidden");
+  startPlayer();
+}
+
+function startPlayer(){
+  round=0;score=0;correct=0;total=0;
+  labelEl.textContent=`Player ${pIndex+1}`;
+  setTimeout(nextFriendTask,500);
+}
+
+function nextFriendTask(){
+  clearInterval(timer);
+  if(round>=7){finishPlayer();return;}
+  const t=newTask();
+  taskEl.textContent=t.answer;
+  renderOptions(t,checkFriend);
+  startTime=Date.now();
+  startTimer(()=>{round++;total++;nextFriendTask();});
+}
+
+function checkFriend(sel,ans){
+  clearInterval(timer);
+  total++;round++;
+  if(sel===ans){score+=10;correct++;}
+  pTime[pIndex]+=Date.now()-startTime;
+  nextFriendTask();
+}
+
+function finishPlayer(){
+  pScore[pIndex]=score;
+  pAcc[pIndex]=Math.round(correct/Math.max(1,total)*100);
+  if(pIndex===0){
+    pIndex=1;
+    taskEl.textContent="Player 2 starts in 5...";
+    optionsEl.innerHTML="";
+    let c=4;
+    const cd=setInterval(()=>{
+      taskEl.textContent=`Player 2 starts in ${c--}...`;
+      if(c<0){clearInterval(cd);startPlayer();}
+    },1000);
+  }else showWinner();
+}
+
+// -------- END --------
+function endSolo(){
+  game.classList.add("hidden");
+  end.classList.remove("hidden");
+  const best=+localStorage.getItem("best")||0;
+  let text=`Score: ${score}`;
+  if(score>best){
+    localStorage.setItem("best",score);
+    text+="<br>🏆 New Personal Best!";
+    sprinkles();
+  }else text+=`<br>Best: ${best}`;
+  endText.innerHTML=text;
+}
+
+function showWinner(){
+  game.classList.add("hidden");
+  end.classList.remove("hidden");
+  let w="Draw";
+  if(pScore[0]!=pScore[1]) w=pScore[0]>pScore[1]?"Player 1":"Player 2";
+  else if(pAcc[0]!=pAcc[1]) w=pAcc[0]>pAcc[1]?"Player 1":"Player 2";
+  else if(pTime[0]!=pTime[1]) w=pTime[0]<pTime[1]?"Player 1":"Player 2";
+  endText.textContent=w+" Wins!";
+  setTimeout(sprinkles,300);
+}
+
+// -------- UI --------
+function renderOptions(t,fn){
+  optionsEl.innerHTML="";
+  t.opts.forEach(o=>{
+    const b=document.createElement("div");
+    b.className="option";
+    b.textContent=o;
+    b.onclick=()=>fn(o,t.answer);
+    optionsEl.appendChild(b);
+  });
+  statsEl.textContent=`Score: ${score}`;
+}
+
+function startTimer(onEnd){
+  let start=Date.now();
+  timer=setInterval(()=>{
+    let p=1-(Date.now()-start)/TIME_LIMIT;
+    bar.style.width=Math.max(0,p*100)+"%";
+    if(p<=0){clearInterval(timer);onEnd();}
+  },16);
+}
+
+function goHome(){
+  end.classList.add("hidden");
+  home.classList.remove("hidden");
+}
+
+// -------- SPRINKLES --------
+const c=document.getElementById("fx"),x=c.getContext("2d");
+c.width=innerWidth;c.height=innerHeight;
+let ps=[];
+function sprinkles(){
+  for(let i=0;i<150;i++){
+    ps.push({x:innerWidth/2,y:innerHeight/2,
+      vx:(Math.random()-0.5)*4,
+      vy:(Math.random()-1.5)*4,
+      r:Math.random()*3+2,
+      c:`hsl(${Math.random()*360},100%,60%)`});
+  }
+  animate();
+}
+function animate(){
+  x.clearRect(0,0,c.width,c.height);
+  ps.forEach(p=>{
+    p.x+=p.vx;p.y+=p.vy;p.vy+=0.05;
+    x.fillStyle=p.c;
+    x.beginPath();
+    x.arc(p.x,p.y,p.r,0,Math.PI*2);
+    x.fill();
+  });
+  ps=ps.filter(p=>p.y<c.height+20);
+  if(ps.length)requestAnimationFrame(animate);
+}
+</script>
+</body>
+</html>
